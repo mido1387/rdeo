@@ -30,7 +30,7 @@ A batch conformer workflow that takes a list of SMILES and returns a small set o
 ## Workflow
 
 1. **Embed:** RDKit builds the molecule from SMILES and generates conformers with ETKDGv3, followed by an optional MMFF94 pre-optimization.
-2. **Dock explicit solvent (optional):** When `--nsolv > 0`, ORCA's `%solvator` docks explicit solvent molecules onto each conformer before optimization ("conformational chaperone").
+2. **Dock explicit solvent (optional):** When `--nsolv > 0`, ORCA's `%solvator` docks explicit solvent molecules onto each conformer before optimization ("conformational chaperone", see [Dooley and Vyas, 2026](https://doi.org/10.1039/d6cp01697a)).
 3. **Optimize:** Every conformer is optimized by ORCA using the selected engine (`gxtb` by default). Jobs run concurrently, and only converged optimizations are retained.
 4. **Remove duplicates:** The converged ensemble is passed to CREST `cregen`, which removes duplicates and sorts by energy.
 5. **Extract:** The top *N* unique conformers (5 by default) are written to the results directory, along with the full unique ensemble. If `--nsolv > 0`, both the solvated complexes and the stripped solute geometries are saved.
