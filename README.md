@@ -204,4 +204,4 @@ To be added.
 
 ## License
 
-To be added.
+[MIT License](LICENSE) — Copyright (c) 2026 Michael Dooley
