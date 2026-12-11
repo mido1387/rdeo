@@ -55,7 +55,7 @@ The number of conformers generated per molecule scales with the rotatable-bond c
 * For `gxtb`: an `xtb` build that accepts `--gxtb` ([grimme-lab/g-xtb](https://github.com/grimme-lab/g-xtb)) — see the [ORCA forum setup guide](https://orcaforum.kofo.mpg.de/forum/index.php?thread/26658-how-to-use-the-new-g-xtb-in-orca/&postID=110453#post110453)
 * For `uma` / `aimnet2`: the corresponding external-tool client executable — see [faccts/orca-external-tools](https://github.com/faccts/orca-external-tools)
 
-Tested with ORCA 6.x, CREST 3.x, and RDKit 2024.03+.
+Tested with ORCA 6.1 and 7.0, CREST 3.0.2, OET 2.1.0 and 2.2.0, and RDKit 2024.03+.
 
 ---
 
@@ -122,7 +122,7 @@ python rdeo.py molecules.smi --engine custom --top 10 --keep-intermediates
 
 ### Input format
 
-A whitespace-separated `.smi` file — SMILES first, optional name after. Blank lines and `#` comments are ignored, unparseable SMILES are reported and skipped, and unnamed entries are given automatic `mol_NNNN` tags.
+A whitespace-separated `.smi` file — SMILES first, optional name after. Blank lines and `#` comments are ignored, unparseable SMILES are reported and skipped, and unnamed entries are given automatic `mol_NNNN` tags. The xyz2smiles.py utility can be used to loop through a folder of .xyz files and generate this required .smi file. 
 
 ```text
 CCO                                   ethanol
@@ -186,6 +186,7 @@ Energies (Hartree) are written to the comment line of each xyz block. A molecule
 * **Thread oversubscription:** `--threads` controls how many ORCA jobs run at once; each job gets `omp_threads_per_job` OpenMP threads. Leave the latter at `1` unless cores are spare, otherwise parallel xTB or MLIP jobs will fight over the machine. Due to g-xTB's current parallelization behavior, it performs best with `omp_threads_per_job = 1`.
 * **Failed jobs:** Unconverged or failed ORCA conformer jobs are reported and dropped from the ensemble rather than aborting the batch. The run exits non-zero if any molecule fails outright.
 * **OET server (UMA / AIMNet2):** `uma` and `aimnet2` require a running OET server before launching RDEO. Run `oet_server uma` or `oet_server aimnet2` from their respective virtual environments so ORCA can access the models (see [faccts/orca-external-tools](https://github.com/faccts/orca-external-tools)). If the first molecule fails with zero converged conformers under `uma` or `aimnet2`, RDEO aborts the batch immediately and prints a reminder.
+
 
 ---
 
