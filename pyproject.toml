@@ -1,0 +1,21 @@
+[project]
+name = "rdeo"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Ben", email = "bennyp2494@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "python-dotenv>=1.2.4",
+    "rdkit>=2026.9.3",
+]
+
+[project.scripts]
+rdeo = "rdeo.rdeo:main"
+xyz2smiles = "rdeo.xyz2smiles:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"

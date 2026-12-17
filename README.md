@@ -27,6 +27,20 @@ A batch conformer workflow that takes a list of SMILES and returns a small set o
 
 ---
 
+## Installation
+
+This is installed on the python package index. The easiest way to install rdeo is through either pipx or uv.
+
+For pipx:
+
+```
+pipx install rdeo
+```
+For uv:
+```
+uv tool install rdeo
+```
+
 ## Workflow
 
 1. **Embed:** RDKit builds the molecule from SMILES and generates conformers with ETKDGv3, followed by an optional MMFF94 pre-optimization.
@@ -49,7 +63,7 @@ The number of conformers generated per molecule scales with the rotatable-bond c
 
 ## Requirements
 
-* Python 3.9+ with RDKit (`pip install rdkit`)
+* Python 3.11+ with RDKit (handled as dependency)
 * ORCA with the `XTB` and `EXTOPT` interfaces
 * CREST for `cregen`
 * For `gxtb`: an `xtb` build that accepts `--gxtb` ([grimme-lab/g-xtb](https://github.com/grimme-lab/g-xtb)) — see the [ORCA forum setup guide](https://orcaforum.kofo.mpg.de/forum/index.php?thread/26658-how-to-use-the-new-g-xtb-in-orca/&postID=110453#post110453)
@@ -61,13 +75,19 @@ Tested with ORCA 6.1 and 7.0, CREST 3.0.2, OET 2.1.0 and 2.2.0, and RDKit 2024.0
 
 ## Configuration
 
-All machine-specific settings live in a single `CONFIG` block at the top of `rdeo.py`. Nothing below that block needs to be edited for normal use, and any required value that is missing produces an explicit error before a single conformer is generated:
+All machine-specific settings live in environment variables, with reasonable defaults for most settings. Any setting that is missing produces an explicit error before a single conformer is generated:
 
 ```text
 [CONFIG ERROR] Engine "uma" needs CONFIG["uma_client"] to be set.
     Edit the USER CONFIGURATION block at the top of this file, e.g.:
         "uma_client": "/home/you/env/bin/oet_client",
     Or override it for this run with --client.
+```
+
+There are reasonable defaults for most settings, the easiest way to change many settings at the same time is in a `.env` file. An example env file (`.env.rdeo_example`) that can be generated with the `--env` flag:
+
+```
+rdeo --env nothing
 ```
 
 | Key | Description |
@@ -106,7 +126,7 @@ Select an engine with `-e`/`--engine`, or set a default in `CONFIG["engine"]`.
 Because the optimization step is just an ORCA input, the workflow is not limited to these engines. Anything ORCA can optimize — a composite method, a DFT functional with a solvation model, another external tool — works by setting `custom_keywords` and `custom_blocks`, or by adding an entry to `ENGINE_SPECS`. A new MLIP normally needs only its client path:
 
 ```bash
-python rdeo.py molecules.smi --engine uma --client /home/you/uma_env/bin/oet_client
+rdeo molecules.smi --engine uma --client /home/you/uma_env/bin/oet_client
 ```
 
 ---
@@ -114,10 +134,10 @@ python rdeo.py molecules.smi --engine uma --client /home/you/uma_env/bin/oet_cli
 ## Usage
 
 ```bash
-python rdeo.py molecules.smi
-python rdeo.py molecules.smi --engine uma --threads 16 --rename
-python rdeo.py molecules.smi --engine xtb2-alpb --nsolv 1 --solvent water
-python rdeo.py molecules.smi --engine custom --top 10 --keep-intermediates
+rdeo molecules.smi
+rdeo molecules.smi --engine uma --threads 16 --rename
+rdeo molecules.smi --engine xtb2-alpb --nsolv 1 --solvent water
+rdeo molecules.smi --engine custom --top 10 --keep-intermediates
 ```
 
 ### Input format
