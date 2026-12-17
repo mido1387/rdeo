@@ -51,53 +51,63 @@ __version__ = "0.2.0"
 CONFIG = {
     # --- External programs -------------------------------------------------
     # Both are required. "orca" / "crest" work if they are already on $PATH.
-    "orca_binary": "orca",
-    "crest_binary": "crest",
-
+    "orca_binary": os.environ.get("orca_binary", "orca"),
+    "crest_binary": os.environ.get("crest_binary", "crest"),
     # --- Default optimization engine ---------------------------------------
     # One of: gxtb, gfn2, xtb2-alpb, uma, aimnet2, custom.
     # Override per run with --engine.
-    "engine": "gxtb",
-
+    "engine": os.environ.get("engine", "gxtb"),
     # --- Solvation ----------------------------------------------------------
     # Solvent used by the ALPB implicit model and, in the conformational
     # chaperone workflow (--nsolv > 0), by ORCA's SOLVATOR to pick the explicit
     # solvent molecule. Any solvent ORCA's ALPB model accepts works here.
-    "solvent": "water",
-
+    "solvent": os.environ.get("solvent", "water"),
     # --- MLIP external-tool clients ----------------------------------------
     # ORCA's EXTOPT interface calls an external executable that returns the
     # energy and gradient. Set the path for whichever MLIP you intend to use;
     # the other may be left empty.
-    "uma_client": "",                 # e.g. "/home/you/uma_env/bin/oet_client"
-    "uma_params": "-d cuda",          # extra flags passed via Ext_Params
-
-    "aimnet2_client": "",             # e.g. "/home/you/aimnet2_env/bin/oet_client"
-    "aimnet2_params": "-d cuda",
-
+    "uma_client": os.environ.get(
+        "uma_client", ""
+    ),  # e.g. "/home/you/uma_env/bin/oet_client"
+    "uma_params": os.environ.get(
+        "uma_params", "-d cuda"
+    ),  # extra flags passed via Ext_Params
+    "aimnet2_client": os.environ.get(
+        "aimnet2_client", ""
+    ),  # e.g. "/home/you/aimnet2_env/bin/oet_client"
+    "aimnet2_params": os.environ.get("aimnet2_params", "-d cuda"),
     # --- Custom ORCA method ("--engine custom") -----------------------------
     # Any ORCA optimization works here; the rest of the workflow is unchanged.
-    "custom_keywords": "! r2SCAN-3c Opt",
-    "custom_blocks": "",              # optional extra %blocks, as a raw string
-
+    "custom_keywords": os.environ.get("custom_keywords", "! r2SCAN-3c Opt"),
+    "custom_blocks": os.environ.get(
+        "custom_blocks", ""
+    ),  # optional extra %blocks, as a raw string
     # --- Resource control ---------------------------------------------------
     # Threads are ORCA jobs run concurrently. Each job is given this many
     # OpenMP threads; leave at 1 unless you have cores to spare, otherwise
     # parallel xtb/MLIP jobs will oversubscribe the machine.
     # NOTE: g-XTB performs much better with 1 omp per job and many threads
-    "omp_threads_per_job": 1,
-    "orca_nprocs": 1,                 # %pal nprocs; >1 only for real ORCA methods
-
+    "omp_threads_per_job": int(os.environ.get("omp_threads_per_job", 1)),
+    "orca_nprocs": int(
+        os.environ.get("orca_nprocs", 1)
+    ),  # %pal nprocs; >1 only for real ORCA methods
     # --- Naming -------------------------------------------------------------
     # Long chemical names produce long paths, which ORCA and some filesystems
     # will not accept. Names longer than this fall back to mol_0001-style tags
     # (--rename applies that style to everything).
-    "max_name_length": 60,
+    "max_name_length": int(os.environ.get("max_name_length", 60)),
 }
 
 # =============================================================================
 # END OF USER CONFIGURATION
 # =============================================================================
+
+
+def write_example_env(config_dict: dict):
+    with open(".env.rdeo_example", "w") as env_file:
+        env_file.write(
+            "\n".join([f"{key}={value}" for key, value in config_dict.items()])
+        )
 
 
 class ConfigError(Exception):
@@ -107,6 +117,7 @@ class ConfigError(Exception):
 @dataclass
 class Engine:
     """A resolved ORCA optimization engine: simple-input line plus input blocks."""
+
     name: str
     keywords: str
     blocks: str = ""
@@ -174,6 +185,7 @@ OET_SERVER_WARNING = (
 # Configuration handling
 # -----------------------------------------------------------------------------
 
+
 def resolve_executable(config_key, value, purpose):
     """Turn a command name or path into a usable executable path, or explain why not."""
     if not value:
@@ -215,8 +227,10 @@ def build_engine(name, config, dry_run=False):
         # In a dry run the client is never called, so existence is a warning only.
         if dry_run:
             if shutil.which(config[key]) is None:
-                print(f'  [WARNING] CONFIG["{key}"] = "{config[key]}" is not executable '
-                      f"(ignored for --dry-run).")
+                print(
+                    f'  [WARNING] CONFIG["{key}"] = "{config[key]}" is not executable '
+                    f"(ignored for --dry-run)."
+                )
         else:
             resolve_executable(key, config[key], purpose)
 
@@ -240,6 +254,7 @@ def build_engine(name, config, dry_run=False):
 # -----------------------------------------------------------------------------
 # Conformer generation
 # -----------------------------------------------------------------------------
+
 
 def get_heuristic_conformer_count(smiles):
     """Scale the conformer count with rotatable-bond count."""
@@ -293,12 +308,15 @@ def _conformer_worker(smiles, num_confs, pre_optimize, out_queue):
     out_queue.put(mol.ToBinary())
 
 
-def generate_conformers_with_timeout(smiles, num_confs=200, pre_optimize=True, timeout=120):
+def generate_conformers_with_timeout(
+    smiles, num_confs=200, pre_optimize=True, timeout=120
+):
     ctx = multiprocessing.get_context("spawn")
     out_queue = ctx.Queue()
 
-    p = ctx.Process(target=_conformer_worker,
-                    args=(smiles, num_confs, pre_optimize, out_queue))
+    p = ctx.Process(
+        target=_conformer_worker, args=(smiles, num_confs, pre_optimize, out_queue)
+    )
     p.start()
 
     try:
@@ -326,8 +344,10 @@ def get_charge_and_multiplicity(mol):
     # meaningless -- better to see it now than after the batch finishes.
     n_electrons = sum(a.GetAtomicNum() for a in mol.GetAtoms()) - charge
     if (n_electrons % 2) == (multiplicity % 2):
-        print(f"  [WARNING] {n_electrons} electrons is inconsistent with "
-              f"charge {charge:+d} / multiplicity {multiplicity}. Check the SMILES.")
+        print(
+            f"  [WARNING] {n_electrons} electrons is inconsistent with "
+            f"charge {charge:+d} / multiplicity {multiplicity}. Check the SMILES."
+        )
 
     return charge, multiplicity
 
@@ -336,6 +356,7 @@ def get_charge_and_multiplicity(mol):
 # ORCA input / execution
 # -----------------------------------------------------------------------------
 
+
 def inline_geometry(mol, conf_id, charge=0, multiplicity=1):
     """Render one RDKit conformer as an inline ORCA coordinate block."""
     conf = mol.GetConformer(conf_id)
@@ -343,7 +364,9 @@ def inline_geometry(mol, conf_id, charge=0, multiplicity=1):
     coords = []
     for i, atom in enumerate(mol.GetAtoms()):
         pos = conf.GetAtomPosition(i)
-        coords.append(f"  {atom.GetSymbol():<2} {pos.x:>10.5f} {pos.y:>10.5f} {pos.z:>10.5f}")
+        coords.append(
+            f"  {atom.GetSymbol():<2} {pos.x:>10.5f} {pos.y:>10.5f} {pos.z:>10.5f}"
+        )
 
     return "\n".join([f"* xyz {charge} {multiplicity}", *coords, "*"])
 
@@ -375,10 +398,12 @@ def write_solvator_input(filename, geometry, solvent, nsolv):
     solvent molecules, which the optimization step then relaxes. SOLVATOR takes
     the explicit solvent species from the ALPB solvent given here.
     """
-    write_orca_input(filename,
-                     f"! XTB2 ALPB({solvent})",
-                     f"%solvator\n  nsolv {nsolv}\nend",
-                     geometry)
+    write_orca_input(
+        filename,
+        f"! XTB2 ALPB({solvent})",
+        f"%solvator\n  nsolv {nsolv}\nend",
+        geometry,
+    )
 
 
 def run_orca(input_file, orca_binary, omp_threads=1):
@@ -395,8 +420,13 @@ def run_orca(input_file, orca_binary, omp_threads=1):
     env["MKL_NUM_THREADS"] = str(omp_threads)
 
     with open(output_file, "w") as out:
-        result = subprocess.run([orca_binary, basename], cwd=job_dir,
-                                stdout=out, stderr=subprocess.STDOUT, env=env)
+        result = subprocess.run(
+            [orca_binary, basename],
+            cwd=job_dir,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            env=env,
+        )
 
     return input_file, result.returncode == 0
 
@@ -405,8 +435,9 @@ def run_orca_batch(input_files, orca_binary, max_workers, omp_threads=1):
     """Run ORCA jobs concurrently and report how many failed."""
     failures = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = [executor.submit(run_orca, f, orca_binary, omp_threads)
-                   for f in input_files]
+        futures = [
+            executor.submit(run_orca, f, orca_binary, omp_threads) for f in input_files
+        ]
         for future in concurrent.futures.as_completed(futures):
             try:
                 path, ok = future.result()
@@ -418,13 +449,16 @@ def run_orca_batch(input_files, orca_binary, max_workers, omp_threads=1):
                 failures += 1
 
     if failures:
-        print(f"  [WARNING] {failures}/{len(input_files)} ORCA jobs exited with an error.")
+        print(
+            f"  [WARNING] {failures}/{len(input_files)} ORCA jobs exited with an error."
+        )
     return failures
 
 
 # -----------------------------------------------------------------------------
 # Ensemble assembly
 # -----------------------------------------------------------------------------
+
 
 def collect_optimized_conformers(job_dir):
     """
@@ -481,11 +515,16 @@ def run_cregen(reference_xyz, ensemble_xyz, output_xyz, crest_binary):
     print("  Running CREST cregen to filter duplicates...")
 
     work_dir = os.path.dirname(os.path.abspath(ensemble_xyz))
-    cmd = [crest_binary, os.path.abspath(reference_xyz),
-           "--cregen", os.path.abspath(ensemble_xyz)]
+    cmd = [
+        crest_binary,
+        os.path.abspath(reference_xyz),
+        "--cregen",
+        os.path.abspath(ensemble_xyz),
+    ]
 
-    result = subprocess.run(cmd, cwd=work_dir, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
+    result = subprocess.run(
+        cmd, cwd=work_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
 
     if result.returncode != 0:
         print("  Error: CREST cregen failed. Last lines of its output:")
@@ -534,7 +573,9 @@ def extract_top_conformers(unique_xyz_path, results_dir, base_name, top_n=5):
     """Copy the full unique ensemble and split out the lowest-energy structures."""
     print(f"  Extracting top {top_n} conformers...")
 
-    shutil.copy(unique_xyz_path, os.path.join(results_dir, f"{base_name}_unique_conformers.xyz"))
+    shutil.copy(
+        unique_xyz_path, os.path.join(results_dir, f"{base_name}_unique_conformers.xyz")
+    )
 
     extracted = []
     with open(unique_xyz_path, "r") as f:
@@ -558,6 +599,7 @@ def extract_top_conformers(unique_xyz_path, results_dir, base_name, top_n=5):
 # Conformational chaperone (explicit solvation)
 # -----------------------------------------------------------------------------
 
+
 def run_solvator_stage(mol, chem_dir, job_dir, settings, charge=0, multiplicity=1):
     """
     Chaperone step 1: dock explicit solvent onto every RDKit conformer with
@@ -577,20 +619,31 @@ def run_solvator_stage(mol, chem_dir, job_dir, settings, charge=0, multiplicity=
     inputs = []
     for conf_id in range(mol.GetNumConformers()):
         inp_file = os.path.join(solv_dir, f"solv_{conf_id}.inp")
-        write_solvator_input(inp_file,
-                             inline_geometry(mol, conf_id, charge, multiplicity),
-                             settings.solvent, settings.nsolv)
+        write_solvator_input(
+            inp_file,
+            inline_geometry(mol, conf_id, charge, multiplicity),
+            settings.solvent,
+            settings.nsolv,
+        )
         inputs.append((conf_id, inp_file))
 
     if settings.dry_run:
-        print(f"  [DRY RUN] Wrote {len(inputs)} SOLVATOR inputs to {solv_dir}; "
-              f"optimization inputs are written from their output.")
+        print(
+            f"  [DRY RUN] Wrote {len(inputs)} SOLVATOR inputs to {solv_dir}; "
+            f"optimization inputs are written from their output."
+        )
         return []
 
-    print(f"  Docking {settings.nsolv} x {settings.solvent} onto "
-          f"{len(inputs)} conformers...")
-    run_orca_batch([path for _, path in inputs], settings.orca_binary,
-                   settings.threads, settings.omp_threads)
+    print(
+        f"  Docking {settings.nsolv} x {settings.solvent} onto "
+        f"{len(inputs)} conformers..."
+    )
+    run_orca_batch(
+        [path for _, path in inputs],
+        settings.orca_binary,
+        settings.threads,
+        settings.omp_threads,
+    )
 
     solvated = []
     for conf_id, inp_file in inputs:
@@ -626,9 +679,11 @@ def strip_solvent(blocks, solute_symbols):
             continue
         symbols = [line.split()[0] for line in atom_lines[:n_solute]]
         if symbols != solute_symbols:
-            print("  [WARNING] Solute atoms are not the leading atoms of a "
-                  "solvated structure; dropping it instead of stripping the "
-                  "wrong atoms.")
+            print(
+                "  [WARNING] Solute atoms are not the leading atoms of a "
+                "solvated structure; dropping it instead of stripping the "
+                "wrong atoms."
+            )
             continue
         stripped.append((n_solute, comment, atom_lines[:n_solute]))
 
@@ -649,9 +704,13 @@ def save_chaperone_results(unique_xyz, results_dir, base_name, solute_symbols, t
         print("  Error: the unique ensemble is empty.")
         return []
 
-    shutil.copy(unique_xyz, os.path.join(results_dir, f"{base_name}_solvated_ensemble.xyz"))
+    shutil.copy(
+        unique_xyz, os.path.join(results_dir, f"{base_name}_solvated_ensemble.xyz")
+    )
     for i, block in enumerate(blocks[:top_n]):
-        write_xyz_blocks([block], os.path.join(results_dir, f"{base_name}_solvated_c{i}.xyz"))
+        write_xyz_blocks(
+            [block], os.path.join(results_dir, f"{base_name}_solvated_c{i}.xyz")
+        )
 
     stripped = strip_solvent(blocks, solute_symbols)
     if not stripped:
@@ -659,7 +718,9 @@ def save_chaperone_results(unique_xyz, results_dir, base_name, solute_symbols, t
         return []
 
     print(f"  Extracting top {top_n} conformers (solvated and stripped)...")
-    write_xyz_blocks(stripped, os.path.join(results_dir, f"{base_name}_unique_conformers.xyz"))
+    write_xyz_blocks(
+        stripped, os.path.join(results_dir, f"{base_name}_unique_conformers.xyz")
+    )
 
     extracted = []
     for i, block in enumerate(stripped[:top_n]):
@@ -673,6 +734,7 @@ def save_chaperone_results(unique_xyz, results_dir, base_name, solute_symbols, t
 # -----------------------------------------------------------------------------
 # Per-molecule driver
 # -----------------------------------------------------------------------------
+
 
 @dataclass
 class Settings:
@@ -700,7 +762,11 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
     produced zero converged conformers).
     """
     final_file = os.path.join(settings.results_dir, f"{job_name}_unique_conformers.xyz")
-    label = original_name if job_name == original_name else f"{original_name} (as {job_name})"
+    label = (
+        original_name
+        if job_name == original_name
+        else f"{original_name} (as {job_name})"
+    )
     progress = f"[{index}/{total}]"
 
     if os.path.exists(final_file):
@@ -715,13 +781,19 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
     os.makedirs(job_dir, exist_ok=True)
 
     try:
-        target_confs = (settings.n_conformers if settings.n_conformers > 0
-                        else get_heuristic_conformer_count(smiles))
+        target_confs = (
+            settings.n_conformers
+            if settings.n_conformers > 0
+            else get_heuristic_conformer_count(smiles)
+        )
         print(f"  Targeting {target_confs} initial conformers.")
 
-        mol = generate_conformers_with_timeout(smiles, num_confs=target_confs,
-                                               pre_optimize=settings.mmff,
-                                               timeout=settings.timeout)
+        mol = generate_conformers_with_timeout(
+            smiles,
+            num_confs=target_confs,
+            pre_optimize=settings.mmff,
+            timeout=settings.timeout,
+        )
         if mol is None:
             print("  Error: conformer generation produced nothing.")
             return "failed"
@@ -735,8 +807,14 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
 
         input_files = []
         if settings.nsolv > 0:
-            solvated = run_solvator_stage(mol, chem_dir, job_dir, settings,
-                                          charge=charge, multiplicity=multiplicity)
+            solvated = run_solvator_stage(
+                mol,
+                chem_dir,
+                job_dir,
+                settings,
+                charge=charge,
+                multiplicity=multiplicity,
+            )
             if settings.dry_run:
                 return "done"
             if not solvated:
@@ -747,26 +825,35 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
             for conf_id, start_xyz in solvated:
                 inp_file = os.path.join(job_dir, f"conf_{conf_id}.inp")
                 write_optimization_input(
-                    inp_file, settings.engine,
-                    xyzfile_geometry(start_xyz, charge, multiplicity))
+                    inp_file,
+                    settings.engine,
+                    xyzfile_geometry(start_xyz, charge, multiplicity),
+                )
                 input_files.append(inp_file)
         else:
             print(f"  Writing ORCA inputs ({settings.engine.name})...")
             for conf_id in range(mol.GetNumConformers()):
                 inp_file = os.path.join(job_dir, f"conf_{conf_id}.inp")
                 write_optimization_input(
-                    inp_file, settings.engine,
-                    inline_geometry(mol, conf_id, charge, multiplicity))
+                    inp_file,
+                    settings.engine,
+                    inline_geometry(mol, conf_id, charge, multiplicity),
+                )
                 input_files.append(inp_file)
 
             if settings.dry_run:
-                print(f"  [DRY RUN] Wrote {len(input_files)} inputs to {job_dir}; "
-                      f"stopping before ORCA.")
+                print(
+                    f"  [DRY RUN] Wrote {len(input_files)} inputs to {job_dir}; "
+                    f"stopping before ORCA."
+                )
                 return "done"
 
-        print(f"  Running {len(input_files)} ORCA jobs on {settings.threads} workers...")
-        run_orca_batch(input_files, settings.orca_binary, settings.threads,
-                       settings.omp_threads)
+        print(
+            f"  Running {len(input_files)} ORCA jobs on {settings.threads} workers..."
+        )
+        run_orca_batch(
+            input_files, settings.orca_binary, settings.threads, settings.omp_threads
+        )
 
         entries = collect_optimized_conformers(job_dir)
         if not entries:
@@ -782,17 +869,25 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
         write_ensemble(entries[:1], reference_xyz)
 
         unique_xyz = os.path.join(chem_dir, f"{job_name}_unique_conformers.xyz")
-        if not run_cregen(reference_xyz, ensemble_xyz, unique_xyz, settings.crest_binary):
+        if not run_cregen(
+            reference_xyz, ensemble_xyz, unique_xyz, settings.crest_binary
+        ):
             return "failed"
 
         if settings.nsolv > 0:
-            saved = save_chaperone_results(unique_xyz, settings.results_dir, job_name,
-                                           solute_symbols, top_n=settings.top_n)
+            saved = save_chaperone_results(
+                unique_xyz,
+                settings.results_dir,
+                job_name,
+                solute_symbols,
+                top_n=settings.top_n,
+            )
             if not saved:
                 return "failed"
         else:
-            extract_top_conformers(unique_xyz, settings.results_dir, job_name,
-                                   top_n=settings.top_n)
+            extract_top_conformers(
+                unique_xyz, settings.results_dir, job_name, top_n=settings.top_n
+            )
         return "done"
 
     except Exception as exc:
@@ -808,6 +903,7 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
 # -----------------------------------------------------------------------------
 # Input parsing and naming
 # -----------------------------------------------------------------------------
+
 
 def sanitize_name(name):
     """Filesystem-safe version of a name, kept as close to the original as possible."""
@@ -830,10 +926,16 @@ def parse_smi_file(filepath):
 
             parts = line.split()
             smiles = parts[0]
-            name = "_".join(parts[1:]) if len(parts) > 1 else f"mol_{len(chemicals) + 1:04d}"
+            name = (
+                "_".join(parts[1:])
+                if len(parts) > 1
+                else f"mol_{len(chemicals) + 1:04d}"
+            )
 
             if Chem.MolFromSmiles(smiles) is None:
-                print(f"  [WARNING] Line {line_num}: RDKit cannot parse '{smiles}'. Skipping.")
+                print(
+                    f"  [WARNING] Line {line_num}: RDKit cannot parse '{smiles}'. Skipping."
+                )
                 continue
 
             chemicals.append((smiles, name))
@@ -860,15 +962,19 @@ def assign_job_names(chemicals, rename=False, max_length=60):
             job_name = sanitize_name(original_name)
             if len(job_name) > max_length:
                 job_name = f"mol_{index:04d}"
-                print(f"  [INFO] '{original_name}' exceeds {max_length} characters "
-                      f"-> using '{job_name}'.")
+                print(
+                    f"  [INFO] '{original_name}' exceeds {max_length} characters "
+                    f"-> using '{job_name}'."
+                )
 
         # A repeated name would collide on disk and silently trip the
         # "already processed" skip, so disambiguate and say so loudly.
         if job_name in seen:
             seen[job_name] += 1
             job_name = f"{job_name}__dup{seen[job_name]}"
-            print(f"  [WARNING] Duplicate name '{original_name}' -> using '{job_name}'.")
+            print(
+                f"  [WARNING] Duplicate name '{original_name}' -> using '{job_name}'."
+            )
         else:
             seen[job_name] = 0
 
@@ -881,48 +987,106 @@ def assign_job_names(chemicals, rename=False, max_length=60):
 # Entry point
 # -----------------------------------------------------------------------------
 
+
 def build_parser():
-    engine_list = ", ".join(f"{k} ({v['description']})" for k, v in ENGINE_SPECS.items())
+    engine_list = ", ".join(
+        f"{k} ({v['description']})" for k, v in ENGINE_SPECS.items()
+    )
     parser = argparse.ArgumentParser(
         description="RDEO - batch conformer generation with external optimization.",
         epilog=f"Engines: {engine_list}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("input_file", help="Path to the .smi file (SMILES [name] per line)")
-    parser.add_argument("-e", "--engine", default=None,
-                        choices=sorted(ENGINE_SPECS),
-                        help=f'Optimization engine (default: CONFIG["engine"] = {CONFIG["engine"]})')
-    parser.add_argument("--client", default=None,
-                        help="Override the MLIP client path for this run")
-    parser.add_argument("--client-params", default=None,
-                        help="Override the MLIP Ext_Params string for this run")
-    parser.add_argument("-n", "--conformers", type=int, default=0,
-                        help="Conformers to generate (0 = rotatable-bond heuristic)")
-    parser.add_argument("--nsolv", type=int, default=0,
-                        help="Explicit solvent molecules docked before optimization "
-                             "and stripped after (0 = no explicit solvent)")
-    parser.add_argument("-s", "--solvent", default=None,
-                        help=f'Solvent for ALPB and SOLVATOR '
-                             f'(default: CONFIG["solvent"] = {CONFIG["solvent"]})')
-    parser.add_argument("-c", "--top", type=int, default=5,
-                        help="Unique conformers written per molecule (default: 5)")
-    parser.add_argument("-t", "--threads", type=int, default=8,
-                        help="Parallel ORCA jobs (default: 8)")
-    parser.add_argument("-w", "--workspace", default="batch_results",
-                        help="Scratch directory (default: batch_results)")
-    parser.add_argument("-r", "--results-dir", default="Results",
-                        help="Output directory (default: Results)")
-    parser.add_argument("-k", "--keep-intermediates", action="store_true",
-                        help="Keep per-conformer ORCA jobs instead of deleting them")
-    parser.add_argument("--rename", action="store_true",
-                        help="Use mol_0001-style job names instead of the .smi names")
-    parser.add_argument("--no-mmff", action="store_true",
-                        help="Skip the MMFF94 pre-optimization")
-    parser.add_argument("--timeout", type=int, default=120,
-                        help="Seconds allowed for RDKit embedding per molecule (default: 120)")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Write ORCA inputs and stop, without running anything")
+    parser.add_argument(
+        "input_file", help="Path to the .smi file (SMILES [name] per line)"
+    )
+    parser.add_argument(
+        "-e",
+        "--engine",
+        default=None,
+        choices=sorted(ENGINE_SPECS),
+        help=f'Optimization engine (default: CONFIG["engine"] = {CONFIG["engine"]})',
+    )
+    parser.add_argument(
+        "--client", default=None, help="Override the MLIP client path for this run"
+    )
+    parser.add_argument(
+        "--client-params",
+        default=None,
+        help="Override the MLIP Ext_Params string for this run",
+    )
+    parser.add_argument(
+        "-n",
+        "--conformers",
+        type=int,
+        default=0,
+        help="Conformers to generate (0 = rotatable-bond heuristic)",
+    )
+    parser.add_argument(
+        "--nsolv",
+        type=int,
+        default=0,
+        help="Explicit solvent molecules docked before optimization "
+        "and stripped after (0 = no explicit solvent)",
+    )
+    parser.add_argument(
+        "-s",
+        "--solvent",
+        default=None,
+        help=f"Solvent for ALPB and SOLVATOR "
+        f'(default: CONFIG["solvent"] = {CONFIG["solvent"]})',
+    )
+    parser.add_argument(
+        "-c",
+        "--top",
+        type=int,
+        default=5,
+        help="Unique conformers written per molecule (default: 5)",
+    )
+    parser.add_argument(
+        "-t", "--threads", type=int, default=8, help="Parallel ORCA jobs (default: 8)"
+    )
+    parser.add_argument(
+        "-w",
+        "--workspace",
+        default="batch_results",
+        help="Scratch directory (default: batch_results)",
+    )
+    parser.add_argument(
+        "-r",
+        "--results-dir",
+        default="Results",
+        help="Output directory (default: Results)",
+    )
+    parser.add_argument(
+        "-k",
+        "--keep-intermediates",
+        action="store_true",
+        help="Keep per-conformer ORCA jobs instead of deleting them",
+    )
+    parser.add_argument(
+        "--rename",
+        action="store_true",
+        help="Use mol_0001-style job names instead of the .smi names",
+    )
+    parser.add_argument(
+        "--no-mmff", action="store_true", help="Skip the MMFF94 pre-optimization"
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=120,
+        help="Seconds allowed for RDKit embedding per molecule (default: 120)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Write ORCA inputs and stop, without running anything",
+    )
     parser.add_argument("--version", action="version", version=f"RDEO {__version__}")
+    parser.add_argument(
+        "--env", action="store_true", help="Generate example environment file."
+    )
     return parser
 
 
@@ -941,6 +1105,9 @@ def main():
     if args.solvent:
         config["solvent"] = args.solvent
 
+    if args.env:
+        write_example_env(config)
+
     if not os.path.isfile(args.input_file):
         sys.exit(f"[ERROR] Input file not found: {args.input_file}")
 
@@ -955,13 +1122,17 @@ def main():
             crest_binary = config["crest_binary"]
             for key in ("orca_binary", "crest_binary"):
                 if shutil.which(config[key]) is None:
-                    print(f'  [WARNING] CONFIG["{key}"] = "{config[key]}" not found '
-                          f"(ignored for --dry-run).")
+                    print(
+                        f'  [WARNING] CONFIG["{key}"] = "{config[key]}" not found '
+                        f"(ignored for --dry-run)."
+                    )
         else:
-            orca_binary = resolve_executable("orca_binary", config["orca_binary"],
-                                             "the optimization step")
-            crest_binary = resolve_executable("crest_binary", config["crest_binary"],
-                                              "the cregen deduplication step")
+            orca_binary = resolve_executable(
+                "orca_binary", config["orca_binary"], "the optimization step"
+            )
+            crest_binary = resolve_executable(
+                "crest_binary", config["crest_binary"], "the cregen deduplication step"
+            )
     except ConfigError as exc:
         sys.exit(f"\n[CONFIG ERROR] {exc}\n")
 
@@ -970,9 +1141,11 @@ def main():
     # explicit solvent would be optimized in vacuum -- a valid choice, but not
     # the implicit+explicit sampling the chaperone is usually run for.
     if args.nsolv > 0 and ENGINE_SPECS[engine_name]["solvation"] is False:
-        print(f'  [NOTE] Engine "{engine_name}" has no solvation model, so the '
-              f"solvated complex will be optimized in vacuum.\n"
-              f"         Use --engine xtb2-alpb for implicit + explicit solvation.")
+        print(
+            f'  [NOTE] Engine "{engine_name}" has no solvation model, so the '
+            f"solvated complex will be optimized in vacuum.\n"
+            f"         Use --engine xtb2-alpb for implicit + explicit solvation."
+        )
 
     chemicals = parse_smi_file(args.input_file)
     if not chemicals:
@@ -981,8 +1154,9 @@ def main():
     os.makedirs(args.workspace, exist_ok=True)
     os.makedirs(args.results_dir, exist_ok=True)
 
-    jobs = assign_job_names(chemicals, rename=args.rename,
-                            max_length=int(config["max_name_length"]))
+    jobs = assign_job_names(
+        chemicals, rename=args.rename, max_length=int(config["max_name_length"])
+    )
 
     mapping_path = os.path.join(args.workspace, "name_mapping.txt")
     with open(mapping_path, "w") as f:
@@ -1015,16 +1189,19 @@ def main():
     print(f"  Results    : {os.path.abspath(args.results_dir)}")
     print(f"  Name map   : {mapping_path}")
     if args.nsolv > 0:
-        print(f"  Solvation  : chaperone, {args.nsolv} x {config['solvent']} "
-              f"docked then stripped")
+        print(
+            f"  Solvation  : chaperone, {args.nsolv} x {config['solvent']} "
+            f"docked then stripped"
+        )
     if args.dry_run:
         print("  Mode       : dry run (inputs only)")
 
     tally = {"done": 0, "skipped": 0, "failed": 0}
     total_jobs = len(jobs)
     for idx, (smiles, original_name, job_name) in enumerate(jobs, 1):
-        status = process_molecule(smiles, job_name, original_name, settings,
-                                  index=idx, total=total_jobs)
+        status = process_molecule(
+            smiles, job_name, original_name, settings, index=idx, total=total_jobs
+        )
         if status == "failed_opt":
             tally["failed"] += 1
             if engine.name in OET_ENGINES and tally["done"] == 0:
@@ -1036,8 +1213,10 @@ def main():
         else:
             tally[status] += 1
 
-    print(f"\n=== Finished: {tally['done']} completed, {tally['skipped']} skipped, "
-          f"{tally['failed']} failed ===")
+    print(
+        f"\n=== Finished: {tally['done']} completed, {tally['skipped']} skipped, "
+        f"{tally['failed']} failed ==="
+    )
 
     return 1 if tally["failed"] else 0
 

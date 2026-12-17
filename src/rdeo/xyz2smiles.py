@@ -24,8 +24,18 @@ RDLogger.DisableLog("rdApp.*")
 # Covalent radii (Angstrom, Cordero et al.) used only for the connectivity guess
 # that finds candidate anionic sites. RDKit does its own perception afterwards.
 COVALENT_RADII = {
-    "H": 0.31, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
-    "Si": 1.11, "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39,
+    "H": 0.31,
+    "B": 0.84,
+    "C": 0.76,
+    "N": 0.71,
+    "O": 0.66,
+    "F": 0.57,
+    "Si": 1.11,
+    "P": 1.07,
+    "S": 1.05,
+    "Cl": 1.02,
+    "Br": 1.20,
+    "I": 1.39,
 }
 BOND_TOLERANCE = 1.30  # bonded if d < tol * (r_i + r_j)
 
@@ -45,6 +55,7 @@ CHARGE_RE = re.compile(r"(?:chrg|charge|q)\s*[=:]\s*([+-]?\d+)", re.IGNORECASE)
 # Plain-text XYZ handling (no RDKit, so the geometry logic is easy to test)
 # --------------------------------------------------------------------------- #
 
+
 def read_xyz(path):
     """Return (symbols, coords, comment_line)."""
     with open(path) as fh:
@@ -52,7 +63,7 @@ def read_xyz(path):
     n_atoms = int(lines[0].split()[0])
     comment = lines[1] if len(lines) > 1 else ""
     symbols, coords = [], []
-    for line in lines[2:2 + n_atoms]:
+    for line in lines[2 : 2 + n_atoms]:
         parts = line.split()
         symbols.append(parts[0].capitalize())
         coords.append(tuple(float(x) for x in parts[1:4]))
@@ -69,7 +80,10 @@ def charge_from_comment(comment):
 
 def xyz_block(symbols, coords, comment="from xyz2smiles_v3"):
     lines = [str(len(symbols)), comment]
-    lines += [f"{s:<2} {x:>14.8f} {y:>14.8f} {z:>14.8f}" for s, (x, y, z) in zip(symbols, coords)]
+    lines += [
+        f"{s:<2} {x:>14.8f} {y:>14.8f} {z:>14.8f}"
+        for s, (x, y, z) in zip(symbols, coords)
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -127,7 +141,7 @@ def cap_position(idx, symbols, coords, neighbours):
         for k in range(3):
             direction[k] -= vec[k] / norm
     norm = math.sqrt(sum(v * v for v in direction))
-    if norm < 1e-6:                      # neighbours cancelled out (e.g. linear)
+    if norm < 1e-6:  # neighbours cancelled out (e.g. linear)
         direction, norm = [0.0, 0.0, 1.0], 1.0
     length = XH_LENGTH.get(symbols[idx], 1.05)
     return tuple(origin[k] + length * direction[k] / norm for k in range(3))
@@ -136,6 +150,7 @@ def cap_position(idx, symbols, coords, neighbours):
 # --------------------------------------------------------------------------- #
 # Perception
 # --------------------------------------------------------------------------- #
+
 
 def perceive(block, charge):
     """DetermineBonds on an XYZ block. Returns a sanitized Mol or None."""
@@ -157,7 +172,7 @@ def to_smiles(mol):
     except Exception:
         trimmed = mol
     smiles = Chem.MolToSmiles(trimmed)
-    if "[H]" in smiles:                   # RemoveHs keeps Hs on some charged atoms
+    if "[H]" in smiles:  # RemoveHs keeps Hs on some charged atoms
         smiles = Chem.MolToSmiles(Chem.RemoveAllHs(mol))
     return smiles
 
@@ -170,9 +185,11 @@ def strip_caps(mol, cap_indices):
     editable = Chem.RWMol(mol)
     parents = []
     for h_idx in cap_indices:
-        neighbours = [nb.GetIdx() for nb in editable.GetAtomWithIdx(h_idx).GetNeighbors()]
+        neighbours = [
+            nb.GetIdx() for nb in editable.GetAtomWithIdx(h_idx).GetNeighbors()
+        ]
         if len(neighbours) != 1:
-            return None                  # cap migrated or ended up bridging
+            return None  # cap migrated or ended up bridging
         parents.append(neighbours[0])
     for h_idx in sorted(cap_indices, reverse=True):
         editable.RemoveAtom(h_idx)
@@ -209,19 +226,25 @@ def mol_from_xyz(path, charge_override=None, first_match=False):
         return mol, f"direct, {note_charge}"
 
     if charge >= 0:
-        return None, f"direct perception failed, {note_charge} (capping only handles anions)"
+        return (
+            None,
+            f"direct perception failed, {note_charge} (capping only handles anions)",
+        )
 
     # 2. Cap the candidate anionic sites, perceive the neutral, strip the caps.
     n_caps = -charge
     sites, neighbours = candidate_sites(symbols, coords)
     if len(sites) < n_caps:
-        return None, f"direct perception failed and no capping sites found, {note_charge}"
+        return (
+            None,
+            f"direct perception failed and no capping sites found, {note_charge}",
+        )
 
     combos = list(itertools.combinations(sites, n_caps))
     if len(combos) > 2000:
         combos = combos[:2000]
 
-    results = {}                          # canonical SMILES -> (mol, site tuple)
+    results = {}  # canonical SMILES -> (mol, site tuple)
     for combo in combos:
         capped_symbols = list(symbols)
         capped_coords = list(coords)
@@ -258,25 +281,45 @@ def mol_from_xyz(path, charge_override=None, first_match=False):
     if first_match:
         smiles, (mol, combo) = ranked[0]
         sites_txt = ",".join(f"{symbols[i]}{i + 1}" for i in combo)
-        return mol, (f"AMBIGUOUS ({len(results)} options), took {sites_txt}, "
-                     f"{note_charge}; others: {alternatives}")
+        return mol, (
+            f"AMBIGUOUS ({len(results)} options), took {sites_txt}, "
+            f"{note_charge}; others: {alternatives}"
+        )
     return None, f"AMBIGUOUS: {len(results)} valid cappings -> {alternatives}"
 
 
 # --------------------------------------------------------------------------- #
 
+
 def main():
-    parser = argparse.ArgumentParser(description="Convert XYZ files to SMILES (anion-aware).")
-    parser.add_argument("-d", "--directory", default=".", help="Directory of .xyz files")
-    parser.add_argument("-o", "--output", default="molecules.smi", help="Output .smi file")
+    parser = argparse.ArgumentParser(
+        description="Convert XYZ files to SMILES (anion-aware)."
+    )
+    parser.add_argument(
+        "-d", "--directory", default=".", help="Directory of .xyz files"
+    )
+    parser.add_argument(
+        "-o", "--output", default="molecules.smi", help="Output .smi file"
+    )
     parser.add_argument("-f", "--failures", default="xyz2smiles_failures.txt")
-    parser.add_argument("-c", "--charge", type=int, default=None,
-                        help="Force this charge for every file (default: read the comment line)")
-    parser.add_argument("--first-match", action="store_true",
-                        help="Resolve ambiguous cappings by acidity preference (O > S > N > C) "
-                             "instead of logging them as failures")
-    parser.add_argument("--clean", action="store_true",
-                        help="Remove punctuation (except _ and -) from chemical names.")
+    parser.add_argument(
+        "-c",
+        "--charge",
+        type=int,
+        default=None,
+        help="Force this charge for every file (default: read the comment line)",
+    )
+    parser.add_argument(
+        "--first-match",
+        action="store_true",
+        help="Resolve ambiguous cappings by acidity preference (O > S > N > C) "
+        "instead of logging them as failures",
+    )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Remove punctuation (except _ and -) from chemical names.",
+    )
     args = parser.parse_args()
 
     punctuation_to_remove = string.punctuation.replace("_", "").replace("-", "")
@@ -294,8 +337,9 @@ def main():
             if args.clean:
                 name = name.translate(clean_translator)
             try:
-                mol, note = mol_from_xyz(filepath, charge_override=args.charge,
-                                         first_match=args.first_match)
+                mol, note = mol_from_xyz(
+                    filepath, charge_override=args.charge, first_match=args.first_match
+                )
             except Exception as exc:
                 mol, note = None, f"exception: {exc}"
 
