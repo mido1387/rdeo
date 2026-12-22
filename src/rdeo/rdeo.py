@@ -39,7 +39,7 @@ from dotenv import load_dotenv
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolDescriptors
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 
 # =============================================================================
