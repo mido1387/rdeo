@@ -169,6 +169,9 @@ OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F   PFPeA
 | `--no-mmff` | off | Skip the MMFF94 pre-optimization |
 | `--timeout` | `120` | Seconds allowed for RDKit embedding per molecule |
 | `--dry-run` | off | Write ORCA inputs and stop |
+| `--random-coords` | off | Use random coordinates for RDKit embedding |
+| `--orca-timeout` | None | Seconds allowed for each individual ORCA job |
+| `--ewin` | None | Energy window in kcal/mol for CREGEN to exclude conformers |
 
 ### Naming and `--rename`
 
@@ -212,9 +215,7 @@ Energies (Hartree) are written to the comment line of each xyz block. A molecule
 
 ## Roadmap
 
-* External config file / environment variable overrides so local paths stay out of `rdeo.py`.
 * Restart/resume across engines for direct method comparisons.
-* Packaging and a test suite.
 
 ---
 
