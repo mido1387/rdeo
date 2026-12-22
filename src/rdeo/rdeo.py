@@ -12,9 +12,10 @@ Batch conformer generation and refinement:
            -> top-N unique conformers written to the results directory
 
 Usage:
-    python rdeo.py molecules.smi
-    python rdeo.py molecules.smi --engine uma --threads 16 --rename
-    python rdeo.py molecules.smi --engine xtb2-alpb --nsolv 1
+    rdeo molecules.smi
+    rdeo molecules.smi --engine uma --threads 16 --rename
+    rdeo molecules.smi --engine xtb2-alpb --nsolv 1
+    rdeo molecules.smi --dry-run --random-coords --orca-timeout 600 --ewin 12.0
 
 Before the first run, edit the USER CONFIGURATION block below.
 """
@@ -28,6 +29,7 @@ import multiprocessing
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import sys
 import traceback
@@ -123,6 +125,18 @@ class Engine:
     keywords: str
     blocks: str = ""
 
+    def with_extras(
+        self, extra_keywords: str = "", extra_blocks: str = ""
+    ) -> "Engine":
+        """Return a derived Engine with extra ORCA keywords and/or %blocks appended."""
+        cleaned_kw = extra_keywords.strip().lstrip("!").strip()
+        keywords = " ".join(
+            part for part in (self.keywords.strip(), cleaned_kw) if part
+        )
+        blocks = "\n\n".join(
+            part for part in (self.blocks.strip(), extra_blocks.strip()) if part
+        )
+        return Engine(name=self.name, keywords=keywords, blocks=blocks)
 
 # Engine definitions. "requires" names CONFIG keys that must point at an
 # existing executable. "solvation" records whether the engine carries a
@@ -280,7 +294,9 @@ def get_heuristic_conformer_count(smiles):
     return 300
 
 
-def _conformer_worker(smiles, num_confs, pre_optimize, out_queue):
+def _conformer_worker(
+    smiles, num_confs, pre_optimize, out_queue, use_random_coords=False, random_seed=42
+):
     """Embedding runs in a subprocess so a hung ETKDG call can be killed."""
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
@@ -290,7 +306,8 @@ def _conformer_worker(smiles, num_confs, pre_optimize, out_queue):
     mol = Chem.AddHs(mol)
 
     params = AllChem.ETKDGv3()
-    params.randomSeed = 42
+    params.randomSeed = random_seed
+    params.useRandomCoords = use_random_coords
 
     cids = AllChem.EmbedMultipleConfs(mol, numConfs=num_confs, params=params)
     print(f"  Generated {len(cids)} conformers.")
@@ -310,13 +327,26 @@ def _conformer_worker(smiles, num_confs, pre_optimize, out_queue):
 
 
 def generate_conformers_with_timeout(
-    smiles, num_confs=200, pre_optimize=True, timeout=120
+    smiles,
+    num_confs=200,
+    pre_optimize=True,
+    timeout=120,
+    use_random_coords=False,
+    random_seed=42,
 ):
     ctx = multiprocessing.get_context("spawn")
     out_queue = ctx.Queue()
 
     p = ctx.Process(
-        target=_conformer_worker, args=(smiles, num_confs, pre_optimize, out_queue)
+        target=_conformer_worker,
+        args=(
+            smiles,
+            num_confs,
+            pre_optimize,
+            out_queue,
+            use_random_coords,
+            random_seed,
+        ),
     )
     p.start()
 
@@ -329,7 +359,6 @@ def generate_conformers_with_timeout(
         p.terminate()
         p.join()
         return None
-
 
 def get_charge_and_multiplicity(mol):
     """
@@ -372,6 +401,12 @@ def inline_geometry(mol, conf_id, charge=0, multiplicity=1):
     return "\n".join([f"* xyz {charge} {multiplicity}", *coords, "*"])
 
 
+def inline_geometry_from_xyz_block(block, charge=0, multiplicity=1):
+    """Render one (n_atoms, comment, atom_lines) block as an inline ORCA block."""
+    _, _, atom_lines = block
+    coords = [f"  {line.strip()}" for line in atom_lines if line.strip()]
+    return "\n".join([f"* xyz {charge} {multiplicity}", *coords, "*"])
+
 def xyzfile_geometry(xyz_path, charge=0, multiplicity=1):
     """
     Render an ORCA coordinate block that reads an existing .xyz file. Only the
@@ -407,7 +442,7 @@ def write_solvator_input(filename, geometry, solvent, nsolv):
     )
 
 
-def run_orca(input_file, orca_binary, omp_threads=1):
+def run_orca(input_file, orca_binary, omp_threads=1, timeout=None):
     """
     Run a single ORCA job. The job runs inside its own directory with a bare
     basename, which keeps paths short and scratch files local.
@@ -421,23 +456,42 @@ def run_orca(input_file, orca_binary, omp_threads=1):
     env["MKL_NUM_THREADS"] = str(omp_threads)
 
     with open(output_file, "w") as out:
-        result = subprocess.run(
+        proc = subprocess.Popen(
             [orca_binary, basename],
             cwd=job_dir,
             stdout=out,
             stderr=subprocess.STDOUT,
             env=env,
+            start_new_session=(os.name == "posix"),
         )
+        try:
+            returncode = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "posix":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                proc.kill()
+            proc.wait()
+            out.write(
+                f"\n[TIMEOUT] ORCA job exceeded {timeout} s and was terminated.\n"
+            )
+            return input_file, False
 
-    return input_file, result.returncode == 0
+    return input_file, returncode == 0
 
 
-def run_orca_batch(input_files, orca_binary, max_workers, omp_threads=1):
+def run_orca_batch(
+    input_files, orca_binary, max_workers, omp_threads=1, timeout=None
+):
     """Run ORCA jobs concurrently and report how many failed."""
     failures = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [
-            executor.submit(run_orca, f, orca_binary, omp_threads) for f in input_files
+            executor.submit(run_orca, f, orca_binary, omp_threads, timeout)
+            for f in input_files
         ]
         for future in concurrent.futures.as_completed(futures):
             try:
@@ -511,7 +565,9 @@ def write_ensemble(entries, path):
             f.write(block)
 
 
-def run_cregen(reference_xyz, ensemble_xyz, output_xyz, crest_binary):
+def run_cregen(
+    reference_xyz, ensemble_xyz, output_xyz, crest_binary, ewin=None, timeout=None
+):
     """Deduplicate and sort the ensemble with CREST's cregen."""
     print("  Running CREST cregen to filter duplicates...")
 
@@ -522,10 +578,21 @@ def run_cregen(reference_xyz, ensemble_xyz, output_xyz, crest_binary):
         "--cregen",
         os.path.abspath(ensemble_xyz),
     ]
+    if ewin is not None:
+        cmd.extend(["--ewin", str(ewin)])
 
-    result = subprocess.run(
-        cmd, cwd=work_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-    )
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=work_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"  [TIMEOUT] CREST cregen exceeded {timeout} s and was terminated.")
+        return False
 
     if result.returncode != 0:
         print("  Error: CREST cregen failed. Last lines of its output:")
@@ -544,7 +611,6 @@ def run_cregen(reference_xyz, ensemble_xyz, output_xyz, crest_binary):
 
     print("  Error: cregen finished but produced no sorted ensemble.")
     return False
-
 
 def read_xyz_blocks(path):
     """Split a multi-structure xyz file into [(n_atoms, comment, atom_lines)]."""
@@ -644,6 +710,7 @@ def run_solvator_stage(mol, chem_dir, job_dir, settings, charge=0, multiplicity=
         settings.orca_binary,
         settings.threads,
         settings.omp_threads,
+        timeout=settings.orca_timeout,
     )
 
     solvated = []
@@ -754,7 +821,10 @@ class Settings:
     dry_run: bool
     nsolv: int
     solvent: str
-
+    random_coords: bool = False
+    random_seed: int = 42
+    orca_timeout: int | None = None
+    ewin: float | None = None
 
 def process_molecule(smiles, job_name, original_name, settings, index=1, total=1):
     """
@@ -794,6 +864,8 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
             num_confs=target_confs,
             pre_optimize=settings.mmff,
             timeout=settings.timeout,
+            use_random_coords=settings.random_coords,
+            random_seed=settings.random_seed,
         )
         if mol is None:
             print("  Error: conformer generation produced nothing.")
@@ -853,7 +925,11 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
             f"  Running {len(input_files)} ORCA jobs on {settings.threads} workers..."
         )
         run_orca_batch(
-            input_files, settings.orca_binary, settings.threads, settings.omp_threads
+            input_files, 
+            settings.orca_binary, 
+            settings.threads, 
+            settings.omp_threads,
+            timeout=settings.orca_timeout,
         )
 
         entries = collect_optimized_conformers(job_dir)
@@ -871,7 +947,11 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
 
         unique_xyz = os.path.join(chem_dir, f"{job_name}_unique_conformers.xyz")
         if not run_cregen(
-            reference_xyz, ensemble_xyz, unique_xyz, settings.crest_binary
+            reference_xyz, 
+            ensemble_xyz, 
+            unique_xyz, 
+            settings.crest_binary,
+            ewin=settings.ewin,
         ):
             return "failed"
 
@@ -1080,6 +1160,29 @@ def build_parser():
         help="Seconds allowed for RDKit embedding per molecule (default: 120)",
     )
     parser.add_argument(
+        "--random-coords",
+        action="store_true",
+        help="Use RDKit ETKDGv3 random-coordinate embedding (helps strained rings/cages)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for RDKit conformer generation (default: 42)",
+    )
+    parser.add_argument(
+        "--orca-timeout",
+        type=int,
+        default=0,
+        help="Per-conformer ORCA timeout in seconds (0 = no timeout)",
+    )
+    parser.add_argument(
+        "--ewin",
+        type=float,
+        default=None,
+        help="CREST cregen energy window in kcal/mol (default: CREST built-in 6.0)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Write ORCA inputs and stop, without running anything",
@@ -1181,6 +1284,10 @@ def main():
         dry_run=args.dry_run,
         nsolv=args.nsolv,
         solvent=config["solvent"],
+        random_coords=args.random_coords,
+        random_seed=args.seed,
+        orca_timeout=args.orca_timeout if args.orca_timeout > 0 else None,
+        ewin=args.ewin,
     )
 
     print(f"RDEO {__version__}")
