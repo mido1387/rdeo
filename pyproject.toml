@@ -1,6 +1,6 @@
 [project]
 name = "rdeo"
-version = "0.2.0"
+version = "0.2.1"
 description = "Batch conformer generation and refinement using RDKit, ORCA (g-xTB / MLIPs), and CREST cregen"
 readme = "README.md"
 license = "MIT"
