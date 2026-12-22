@@ -573,9 +573,9 @@ def run_cregen(
     work_dir = os.path.dirname(os.path.abspath(ensemble_xyz))
     cmd = [
         crest_binary,
-        os.path.abspath(reference_xyz),
+        os.path.relpath(os.path.abspath(reference_xyz), work_dir),
         "--cregen",
-        os.path.abspath(ensemble_xyz),
+        os.path.relpath(os.path.abspath(ensemble_xyz), work_dir),
     ]
     if ewin is not None:
         cmd.extend(["--ewin", str(ewin)])
