@@ -279,8 +279,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "python-dotenv", specifier = ">=1.2.4" },
-    { name = "rdkit", specifier = ">=2026.9.3" },
+    { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "rdkit", specifier = ">=2024.3.1" },
 ]
 
 [package.metadata.requires-dev]
