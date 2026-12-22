@@ -125,9 +125,7 @@ class Engine:
     keywords: str
     blocks: str = ""
 
-    def with_extras(
-        self, extra_keywords: str = "", extra_blocks: str = ""
-    ) -> "Engine":
+    def with_extras(self, extra_keywords: str = "", extra_blocks: str = "") -> "Engine":
         """Return a derived Engine with extra ORCA keywords and/or %blocks appended."""
         cleaned_kw = extra_keywords.strip().lstrip("!").strip()
         keywords = " ".join(
@@ -137,6 +135,7 @@ class Engine:
             part for part in (self.blocks.strip(), extra_blocks.strip()) if part
         )
         return Engine(name=self.name, keywords=keywords, blocks=blocks)
+
 
 # Engine definitions. "requires" names CONFIG keys that must point at an
 # existing executable. "solvation" records whether the engine carries a
@@ -360,6 +359,7 @@ def generate_conformers_with_timeout(
         p.join()
         return None
 
+
 def get_charge_and_multiplicity(mol):
     """
     Derive total charge and spin multiplicity from the RDKit mol rather than
@@ -406,6 +406,7 @@ def inline_geometry_from_xyz_block(block, charge=0, multiplicity=1):
     _, _, atom_lines = block
     coords = [f"  {line.strip()}" for line in atom_lines if line.strip()]
     return "\n".join([f"* xyz {charge} {multiplicity}", *coords, "*"])
+
 
 def xyzfile_geometry(xyz_path, charge=0, multiplicity=1):
     """
@@ -483,9 +484,7 @@ def run_orca(input_file, orca_binary, omp_threads=1, timeout=None):
     return input_file, returncode == 0
 
 
-def run_orca_batch(
-    input_files, orca_binary, max_workers, omp_threads=1, timeout=None
-):
+def run_orca_batch(input_files, orca_binary, max_workers, omp_threads=1, timeout=None):
     """Run ORCA jobs concurrently and report how many failed."""
     failures = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -611,6 +610,7 @@ def run_cregen(
 
     print("  Error: cregen finished but produced no sorted ensemble.")
     return False
+
 
 def read_xyz_blocks(path):
     """Split a multi-structure xyz file into [(n_atoms, comment, atom_lines)]."""
@@ -826,6 +826,7 @@ class Settings:
     orca_timeout: int | None = None
     ewin: float | None = None
 
+
 def process_molecule(smiles, job_name, original_name, settings, index=1, total=1):
     """
     Run the full workflow for one molecule.
@@ -925,9 +926,9 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
             f"  Running {len(input_files)} ORCA jobs on {settings.threads} workers..."
         )
         run_orca_batch(
-            input_files, 
-            settings.orca_binary, 
-            settings.threads, 
+            input_files,
+            settings.orca_binary,
+            settings.threads,
             settings.omp_threads,
             timeout=settings.orca_timeout,
         )
@@ -947,9 +948,9 @@ def process_molecule(smiles, job_name, original_name, settings, index=1, total=1
 
         unique_xyz = os.path.join(chem_dir, f"{job_name}_unique_conformers.xyz")
         if not run_cregen(
-            reference_xyz, 
-            ensemble_xyz, 
-            unique_xyz, 
+            reference_xyz,
+            ensemble_xyz,
+            unique_xyz,
             settings.crest_binary,
             ewin=settings.ewin,
         ):
